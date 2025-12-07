@@ -25,11 +25,27 @@ const Index = () => {
   const navigate = useNavigate();
   const { user, loading, signOut } = useAuth();
   
-  // Extract user's name from email
+  const [displayName, setDisplayName] = useState<string | null>(null);
+
+  // Fetch display name from profile
+  useEffect(() => {
+    const fetchDisplayName = async () => {
+      if (!user) return;
+      const { data } = await supabase
+        .from('profiles')
+        .select('display_name')
+        .eq('user_id', user.id)
+        .single();
+      setDisplayName(data?.display_name || null);
+    };
+    fetchDisplayName();
+  }, [user]);
+
+  // Get user's display name or extract from email
   const getUserName = () => {
+    if (displayName) return displayName;
     if (!user?.email) return 'there';
     const namePart = user.email.split('@')[0];
-    // Remove numbers, capitalize first letter and handle common separators
     return namePart
       .replace(/[0-9]/g, '')
       .split(/[._-]/)
