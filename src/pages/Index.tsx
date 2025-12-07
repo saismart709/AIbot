@@ -25,6 +25,17 @@ const Index = () => {
   const navigate = useNavigate();
   const { user, loading, signOut } = useAuth();
   
+  // Extract user's name from email
+  const getUserName = () => {
+    if (!user?.email) return 'there';
+    const namePart = user.email.split('@')[0];
+    // Capitalize first letter and handle common separators
+    return namePart
+      .split(/[._-]/)
+      .map(part => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+      .join(' ');
+  };
+  
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -324,7 +335,7 @@ const Index = () => {
                   <MessageSquare className="h-12 w-12 text-primary" />
                 </div>
                 <h2 className="text-2xl font-semibold mb-2">
-                  Hello! How can I help you today?
+                  Hello, {getUserName()}! How can I help you today?
                 </h2>
                 <p className="text-muted-foreground max-w-md">
                   Ask me anything, and I'll do my best to provide helpful and accurate information.
