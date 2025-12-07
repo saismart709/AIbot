@@ -1,19 +1,36 @@
 import { useState, useRef, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { useToast } from "@/components/ui/use-toast";
+import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
 import ChatMessage from "@/components/ChatMessage";
 import ChatInput from "@/components/ChatInput";
-import { MessageSquare, Sparkles } from "lucide-react";
+import ChatSidebar from "@/components/ChatSidebar";
+import { MessageSquare, Sparkles, Loader2 } from "lucide-react";
 
 type Message = {
+  id?: string;
   role: "user" | "assistant";
   content: string;
 };
 
+type Conversation = {
+  id: string;
+  title: string;
+  created_at: string;
+};
+
 const Index = () => {
   const { toast } = useToast();
+  const navigate = useNavigate();
+  const { user, loading, signOut } = useAuth();
+  
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [streamingMessage, setStreamingMessage] = useState("");
+  const [loadingConversations, setLoadingConversations] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
@@ -24,11 +41,145 @@ const Index = () => {
     scrollToBottom();
   }, [messages, streamingMessage]);
 
+  // Redirect to auth if not logged in
+  useEffect(() => {
+    if (!loading && !user) {
+      navigate('/auth');
+    }
+  }, [user, loading, navigate]);
+
+  // Load conversations
+  useEffect(() => {
+    if (user) {
+      loadConversations();
+    }
+  }, [user]);
+
+  // Load messages when conversation changes
+  useEffect(() => {
+    if (currentConversationId) {
+      loadMessages(currentConversationId);
+    } else {
+      setMessages([]);
+    }
+  }, [currentConversationId]);
+
+  const loadConversations = async () => {
+    setLoadingConversations(true);
+    const { data, error } = await supabase
+      .from('conversations')
+      .select('id, title, created_at')
+      .order('updated_at', { ascending: false });
+
+    if (error) {
+      console.error('Error loading conversations:', error);
+    } else {
+      setConversations(data || []);
+      if (data && data.length > 0 && !currentConversationId) {
+        setCurrentConversationId(data[0].id);
+      }
+    }
+    setLoadingConversations(false);
+  };
+
+  const loadMessages = async (conversationId: string) => {
+    const { data, error } = await supabase
+      .from('messages')
+      .select('id, role, content')
+      .eq('conversation_id', conversationId)
+      .order('created_at', { ascending: true });
+
+    if (error) {
+      console.error('Error loading messages:', error);
+    } else {
+      setMessages((data as Message[]) || []);
+    }
+  };
+
+  const createConversation = async (title: string) => {
+    const { data, error } = await supabase
+      .from('conversations')
+      .insert({ user_id: user!.id, title })
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Error creating conversation:', error);
+      return null;
+    }
+    return data;
+  };
+
+  const saveMessage = async (conversationId: string, role: string, content: string) => {
+    const { error } = await supabase
+      .from('messages')
+      .insert({ conversation_id: conversationId, role, content });
+
+    if (error) {
+      console.error('Error saving message:', error);
+    }
+  };
+
+  const updateConversationTitle = async (conversationId: string, title: string) => {
+    await supabase
+      .from('conversations')
+      .update({ title, updated_at: new Date().toISOString() })
+      .eq('id', conversationId);
+  };
+
+  const handleNewConversation = () => {
+    setCurrentConversationId(null);
+    setMessages([]);
+  };
+
+  const handleDeleteConversation = async (id: string) => {
+    const { error } = await supabase
+      .from('conversations')
+      .delete()
+      .eq('id', id);
+
+    if (error) {
+      toast({
+        title: 'Error',
+        description: 'Failed to delete conversation',
+        variant: 'destructive',
+      });
+    } else {
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+      if (currentConversationId === id) {
+        setCurrentConversationId(null);
+        setMessages([]);
+      }
+    }
+  };
+
   const handleSendMessage = async (content: string) => {
+    let conversationId = currentConversationId;
+
+    // Create new conversation if needed
+    if (!conversationId) {
+      const title = content.slice(0, 50) + (content.length > 50 ? '...' : '');
+      const newConversation = await createConversation(title);
+      if (!newConversation) {
+        toast({
+          title: 'Error',
+          description: 'Failed to create conversation',
+          variant: 'destructive',
+        });
+        return;
+      }
+      conversationId = newConversation.id;
+      setCurrentConversationId(conversationId);
+      setConversations((prev) => [newConversation, ...prev]);
+    }
+
     const userMessage: Message = { role: "user", content };
     setMessages((prev) => [...prev, userMessage]);
     setIsLoading(true);
     setStreamingMessage("");
+
+    // Save user message
+    await saveMessage(conversationId, 'user', content);
 
     try {
       const response = await fetch(
@@ -90,6 +241,13 @@ const Index = () => {
               { role: "assistant", content: currentContent },
             ]);
             setStreamingMessage("");
+            
+            // Save assistant message
+            await saveMessage(conversationId!, 'assistant', currentContent);
+            
+            // Update conversation timestamp
+            await updateConversationTitle(conversationId!, conversations.find(c => c.id === conversationId)?.title || 'Chat');
+            
             break;
           }
 
@@ -118,9 +276,34 @@ const Index = () => {
     }
   };
 
+  const handleSignOut = async () => {
+    await signOut();
+    navigate('/auth');
+  };
+
+  if (loading || loadingConversations) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-background via-background to-secondary/20 flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-secondary/20">
-      <div className="container max-w-4xl mx-auto h-screen flex flex-col p-4">
+    <div className="min-h-screen bg-gradient-to-br from-background via-background to-secondary/20 flex">
+      {/* Sidebar */}
+      <ChatSidebar
+        conversations={conversations}
+        currentConversationId={currentConversationId}
+        onSelectConversation={setCurrentConversationId}
+        onNewConversation={handleNewConversation}
+        onDeleteConversation={handleDeleteConversation}
+        onSignOut={handleSignOut}
+        userEmail={user?.email}
+      />
+
+      {/* Main Chat Area */}
+      <div className="flex-1 flex flex-col h-screen">
         {/* Header */}
         <div className="flex items-center justify-center gap-3 py-6 border-b border-border/50">
           <div className="relative">
@@ -133,43 +316,47 @@ const Index = () => {
         </div>
 
         {/* Chat Messages */}
-        <div className="flex-1 overflow-y-auto py-6 space-y-4">
-          {messages.length === 0 && (
-            <div className="flex flex-col items-center justify-center h-full text-center px-4">
-              <div className="bg-gradient-to-br from-primary/10 to-accent/10 rounded-full p-6 mb-4">
-                <MessageSquare className="h-12 w-12 text-primary" />
+        <div className="flex-1 overflow-y-auto py-6 px-4">
+          <div className="max-w-4xl mx-auto space-y-4">
+            {messages.length === 0 && (
+              <div className="flex flex-col items-center justify-center h-full text-center px-4 py-20">
+                <div className="bg-gradient-to-br from-primary/10 to-accent/10 rounded-full p-6 mb-4">
+                  <MessageSquare className="h-12 w-12 text-primary" />
+                </div>
+                <h2 className="text-2xl font-semibold mb-2">
+                  Hello! How can I help you today?
+                </h2>
+                <p className="text-muted-foreground max-w-md">
+                  Ask me anything, and I'll do my best to provide helpful and accurate information.
+                </p>
               </div>
-              <h2 className="text-2xl font-semibold mb-2">
-                Hello! How can I help you today?
-              </h2>
-              <p className="text-muted-foreground max-w-md">
-                Ask me anything, and I'll do my best to provide helpful and accurate information.
-              </p>
-            </div>
-          )}
+            )}
 
-          {messages.map((message, index) => (
-            <ChatMessage
-              key={index}
-              message={message.content}
-              isUser={message.role === "user"}
-            />
-          ))}
+            {messages.map((message, index) => (
+              <ChatMessage
+                key={message.id || index}
+                message={message.content}
+                isUser={message.role === "user"}
+              />
+            ))}
 
-          {streamingMessage && (
-            <ChatMessage
-              message={streamingMessage}
-              isUser={false}
-              isStreaming={true}
-            />
-          )}
+            {streamingMessage && (
+              <ChatMessage
+                message={streamingMessage}
+                isUser={false}
+                isStreaming={true}
+              />
+            )}
 
-          <div ref={messagesEndRef} />
+            <div ref={messagesEndRef} />
+          </div>
         </div>
 
         {/* Input */}
-        <div className="py-4 border-t border-border/50">
-          <ChatInput onSend={handleSendMessage} disabled={isLoading} />
+        <div className="py-4 px-4 border-t border-border/50">
+          <div className="max-w-4xl mx-auto">
+            <ChatInput onSend={handleSendMessage} disabled={isLoading} />
+          </div>
         </div>
       </div>
     </div>
