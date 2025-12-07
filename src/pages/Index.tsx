@@ -29,11 +29,13 @@ const Index = () => {
   const getUserName = () => {
     if (!user?.email) return 'there';
     const namePart = user.email.split('@')[0];
-    // Capitalize first letter and handle common separators
+    // Remove numbers, capitalize first letter and handle common separators
     return namePart
+      .replace(/[0-9]/g, '')
       .split(/[._-]/)
       .map(part => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-      .join(' ');
+      .filter(part => part.length > 0)
+      .join(' ') || 'there';
   };
   
   const [conversations, setConversations] = useState<Conversation[]>([]);
