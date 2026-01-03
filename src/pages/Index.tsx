@@ -6,7 +6,9 @@ import { supabase } from "@/integrations/supabase/client";
 import ChatMessage from "@/components/ChatMessage";
 import ChatInput from "@/components/ChatInput";
 import ChatSidebar from "@/components/ChatSidebar";
-import { MessageSquare, Sparkles, Loader2 } from "lucide-react";
+import { MessageSquare, Sparkles, Loader2, Menu, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 type Message = {
   id?: string;
@@ -318,20 +320,62 @@ const Index = () => {
     );
   }
 
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-secondary/20 flex">
+      {/* Sidebar Overlay */}
+      {sidebarOpen && (
+        <div 
+          className="fixed inset-0 bg-black/50 z-40 transition-opacity"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* Sliding Sidebar */}
+      <div className={cn(
+        "fixed left-0 top-0 h-full z-50 transform transition-transform duration-300 ease-in-out",
+        sidebarOpen ? "translate-x-0" : "-translate-x-full"
+      )}>
+        <ChatSidebar
+          conversations={conversations}
+          currentConversationId={currentConversationId}
+          onSelectConversation={(id) => {
+            setCurrentConversationId(id);
+            setSidebarOpen(false);
+          }}
+          onNewConversation={() => {
+            handleNewConversation();
+            setSidebarOpen(false);
+          }}
+          onDeleteConversation={handleDeleteConversation}
+          onSignOut={handleSignOut}
+          userEmail={user?.email}
+        />
+      </div>
 
       {/* Main Chat Area */}
       <div className="flex-1 flex flex-col h-screen">
         {/* Header */}
-        <div className="flex items-center justify-center gap-3 py-6 border-b border-border/50">
-          <div className="relative">
-            <MessageSquare className="h-8 w-8 text-primary" />
-            <Sparkles className="h-4 w-4 text-accent absolute -top-1 -right-1" />
+        <div className="flex items-center gap-3 py-6 px-4 border-b border-border/50">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setSidebarOpen(true)}
+            className="flex-shrink-0"
+          >
+            <Menu className="h-5 w-5" />
+          </Button>
+          <div className="flex-1 flex items-center justify-center gap-3">
+            <div className="relative">
+              <MessageSquare className="h-8 w-8 text-primary" />
+              <Sparkles className="h-4 w-4 text-accent absolute -top-1 -right-1" />
+            </div>
+            <h1 className="text-3xl font-bold bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
+              AI Chatbot
+            </h1>
           </div>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
-            AI Chatbot
-          </h1>
+          <div className="w-10" /> {/* Spacer for balance */}
         </div>
 
         {/* Chat Messages */}
