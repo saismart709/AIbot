@@ -62,6 +62,7 @@ const Index = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [streamingMessage, setStreamingMessage] = useState("");
   const [loadingConversations, setLoadingConversations] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
@@ -320,7 +321,7 @@ const Index = () => {
     );
   }
 
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-secondary/20 flex">
