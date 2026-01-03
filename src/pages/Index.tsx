@@ -320,16 +320,6 @@ const Index = () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-secondary/20 flex">
-      {/* Sidebar */}
-      <ChatSidebar
-        conversations={conversations}
-        currentConversationId={currentConversationId}
-        onSelectConversation={setCurrentConversationId}
-        onNewConversation={handleNewConversation}
-        onDeleteConversation={handleDeleteConversation}
-        onSignOut={handleSignOut}
-        userEmail={user?.email}
-      />
 
       {/* Main Chat Area */}
       <div className="flex-1 flex flex-col h-screen">
