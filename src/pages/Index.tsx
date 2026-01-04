@@ -10,10 +10,18 @@ import { MessageSquare, Sparkles, Loader2, Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+type Attachment = {
+  type: 'image' | 'file';
+  name: string;
+  url: string;
+  mimeType: string;
+};
+
 type Message = {
   id?: string;
   role: "user" | "assistant";
   content: string;
+  attachments?: Attachment[];
 };
 
 type Conversation = {
@@ -185,7 +193,16 @@ const Index = () => {
     }
   };
 
-  const handleSendMessage = async (content: string) => {
+  const fileToBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = reject;
+    });
+  };
+
+  const handleSendMessage = async (content: string, files?: File[]) => {
     let conversationId = currentConversationId;
 
     // Create new conversation if needed
@@ -205,7 +222,32 @@ const Index = () => {
       setConversations((prev) => [newConversation, ...prev]);
     }
 
-    const userMessage: Message = { role: "user", content };
+    // Process attachments
+    const attachments: Attachment[] = [];
+    const imageDataUrls: { type: 'image_url'; image_url: { url: string } }[] = [];
+    
+    if (files && files.length > 0) {
+      for (const file of files) {
+        const dataUrl = await fileToBase64(file);
+        const isImage = file.type.startsWith('image/');
+        
+        attachments.push({
+          type: isImage ? 'image' : 'file',
+          name: file.name,
+          url: dataUrl,
+          mimeType: file.type,
+        });
+
+        if (isImage) {
+          imageDataUrls.push({
+            type: 'image_url',
+            image_url: { url: dataUrl }
+          });
+        }
+      }
+    }
+
+    const userMessage: Message = { role: "user", content, attachments: attachments.length > 0 ? attachments : undefined };
     setMessages((prev) => [...prev, userMessage]);
     setIsLoading(true);
     setStreamingMessage("");
@@ -214,6 +256,21 @@ const Index = () => {
     await saveMessage(conversationId, 'user', content);
 
     try {
+      // Build message content for API - include images for vision
+      const apiMessages = [...messages, userMessage].map(msg => {
+        if (msg.attachments && msg.attachments.some(a => a.type === 'image')) {
+          const contentParts: any[] = [{ type: 'text', text: msg.content || 'Analyze this image' }];
+          msg.attachments.filter(a => a.type === 'image').forEach(att => {
+            contentParts.push({
+              type: 'image_url',
+              image_url: { url: att.url }
+            });
+          });
+          return { role: msg.role, content: contentParts };
+        }
+        return { role: msg.role, content: msg.content };
+      });
+
       const response = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`,
         {
@@ -222,7 +279,7 @@ const Index = () => {
             "Content-Type": "application/json",
             Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
           },
-          body: JSON.stringify({ messages: [...messages, userMessage] }),
+          body: JSON.stringify({ messages: apiMessages }),
         }
       );
 
@@ -401,6 +458,7 @@ const Index = () => {
                 key={message.id || index}
                 message={message.content}
                 isUser={message.role === "user"}
+                attachments={message.attachments}
               />
             ))}
 
