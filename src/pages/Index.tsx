@@ -202,6 +202,18 @@ const Index = () => {
     });
   };
 
+  // Check if prompt is requesting image generation
+  const isImageGenerationRequest = (text: string) => {
+    const lowerText = text.toLowerCase();
+    const imageKeywords = [
+      'generate image', 'create image', 'make image', 'draw', 'generate a picture',
+      'create a picture', 'make a picture', 'generate an image', 'create an image',
+      'make an image', 'image of', 'picture of', 'generate art', 'create art',
+      'visualize', 'illustrate', 'render image', 'paint', 'sketch'
+    ];
+    return imageKeywords.some(keyword => lowerText.includes(keyword));
+  };
+
   const handleSendMessage = async (content: string, files?: File[]) => {
     let conversationId = currentConversationId;
 
@@ -256,6 +268,69 @@ const Index = () => {
     await saveMessage(conversationId, 'user', content);
 
     try {
+      // Check if this is an image generation request
+      if (isImageGenerationRequest(content)) {
+        setStreamingMessage("🎨 Generating image...");
+        
+        const response = await fetch(
+          `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/generate-image`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+            },
+            body: JSON.stringify({ prompt: content }),
+          }
+        );
+
+        if (!response.ok) {
+          if (response.status === 429) {
+            toast({
+              title: "Rate Limit Exceeded",
+              description: "Please try again in a moment.",
+              variant: "destructive",
+            });
+          } else if (response.status === 402) {
+            toast({
+              title: "Payment Required",
+              description: "Please add credits to continue.",
+              variant: "destructive",
+            });
+          } else {
+            throw new Error("Failed to generate image");
+          }
+          setIsLoading(false);
+          setStreamingMessage("");
+          return;
+        }
+
+        const data = await response.json();
+        const generatedImages: Attachment[] = (data.images || []).map((url: string, idx: number) => ({
+          type: 'image' as const,
+          name: `generated-image-${idx + 1}.png`,
+          url: url,
+          mimeType: 'image/png',
+        }));
+
+        const assistantMessage: Message = {
+          role: "assistant",
+          content: data.text || "Here's the generated image:",
+          attachments: generatedImages.length > 0 ? generatedImages : undefined,
+        };
+
+        setMessages((prev) => [...prev, assistantMessage]);
+        setStreamingMessage("");
+        
+        // Save assistant message
+        await saveMessage(conversationId!, 'assistant', assistantMessage.content);
+        await updateConversationTitle(conversationId!, conversations.find(c => c.id === conversationId)?.title || 'Chat');
+        
+        setIsLoading(false);
+        return;
+      }
+
+      // Regular chat flow
       // Build message content for API - include images for vision
       const apiMessages = [...messages, userMessage].map(msg => {
         if (msg.attachments && msg.attachments.some(a => a.type === 'image')) {
