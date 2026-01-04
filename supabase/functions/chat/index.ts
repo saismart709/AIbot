@@ -32,7 +32,7 @@ serve(async (req) => {
         messages: [
           { 
             role: "system", 
-            content: "You are a helpful AI assistant. You can answer questions about any topic. Keep your responses clear, concise, and informative. Use a friendly and conversational tone."
+            content: "You are a helpful AI assistant. You can answer questions about any topic and analyze images when provided. Keep your responses clear, concise, and informative. Use a friendly and conversational tone. When analyzing images, describe what you see in detail and answer any questions about them."
           },
           ...messages,
         ],
